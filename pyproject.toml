@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vibronic"
+version = "0.1.0.dev0"
+description = "Potential energy curves, vibrational levels, wavefunctions and transitions of diatomic molecules, and figures of them with Matplotlib"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Christian Hill" }]
+keywords = [
+    "spectroscopy",
+    "diatomic",
+    "potential energy curve",
+    "Morse oscillator",
+    "Franck-Condon",
+    "matplotlib",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Matplotlib",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = ["matplotlib>=3.8", "numpy>=1.24", "pyvalem>=3.1", "scipy>=1.10"]
+
+[project.urls]
+Homepage = "https://github.com/xnx/vibronic"
+Issues = "https://github.com/xnx/vibronic/issues"
+Changelog = "https://github.com/xnx/vibronic/blob/master/CHANGELOG.md"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vibronic"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# A warning raised in the package's own code, such as of a deprecation, fails.
+filterwarnings = ["error:::vibronic"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

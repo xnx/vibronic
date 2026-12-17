@@ -1,0 +1,41 @@
+# Nitrogen, 14N2. Energies are in cm-1, measured from the minimum of the X
+# state; lengths are in Å.
+#
+# Constants of the X and A states from K. P. Huber and G. Herzberg, Constants
+# of Diatomic Molecules (Van Nostrand Reinhold, 1979), as given in the NIST
+# Chemistry WebBook, https://webbook.nist.gov/cgi/cbook.cgi?ID=C7727379&Mask=1000,
+# and D0 = 78 715 cm-1 (9.759 eV) from the same source. Both states dissociate
+# to N(4S) + N(4S), at D0 + G(0) above the minimum of X, with
+# G(0) = we/2 - wexe/4 + weye/8 = 1175.70 cm-1. The A <- X transition is
+# spin-forbidden (the Vegard–Kaplan bands).
+
+name = "N2"
+isotopologue = "(14N)2"
+
+[limits]
+"N(4S) + N(4S)" = 79890.70
+
+[states.X]
+term = "X(1SIGMA+g)"
+Te = 0.0
+re = 1.097685
+we = 2358.57
+wexe = 14.324
+weye = -0.00226
+Be = 1.998241
+alpha_e = 0.017318
+D0 = 78715.0
+limit = "N(4S) + N(4S)"
+potential = { model = "morse", using = ["we", "limit"] }
+
+[states.A]
+term = "A(3SIGMA+u)"
+Te = 50203.63
+re = 1.2866
+we = 1460.64
+wexe = 13.872
+weye = 0.0103
+Be = 1.4546
+alpha_e = 0.0180
+limit = "N(4S) + N(4S)"
+potential = { model = "morse", using = ["we", "limit"] }

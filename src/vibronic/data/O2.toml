@@ -1,0 +1,45 @@
+# Oxygen, 16O2. Energies are in cm-1, measured from the minimum of the X
+# state; lengths are in Å.
+#
+# Constants of the X and B states from K. P. Huber and G. Herzberg, Constants
+# of Diatomic Molecules (Van Nostrand Reinhold, 1979), as given in the NIST
+# Chemistry WebBook, https://webbook.nist.gov/cgi/cbook.cgi?ID=C7782447&Mask=1000
+#
+# D0 = 41 269.19 ± 0.10 cm-1, from P. Wang, S. Gong and Y. Mo, J. Chem. Phys.
+# 160, 164302 (2024), doi:10.1063/5.0207288. X dissociates to O(3P) + O(3P),
+# at D0 + G(0) above its minimum, with G(0) = we/2 - wexe/4 + weye/8 =
+# 787.11 cm-1; B to O(3P) + O(1D), higher by the excitation energy of O(1D2),
+# 15 867.862 cm-1 (NIST Atomic Spectra Database). B <- X is the Schumann–Runge
+# system.
+
+name = "O2"
+isotopologue = "(16O)2"
+
+[limits]
+"O(3P) + O(3P)" = 42056.297
+"O(3P) + O(1D)" = 57924.159
+
+[states.X]
+term = "X(3SIGMA-g)"
+Te = 0.0
+re = 1.20752
+we = 1580.193
+wexe = 11.981
+weye = 0.04747
+# Huber and Herzberg give B0 = 1.4376766 for this state, not Be.
+alpha_e = 0.01593
+D0 = 41269.19
+limit = "O(3P) + O(3P)"
+potential = { model = "morse", using = ["we", "limit"] }
+
+[states.B]
+term = "B(3SIGMA-u)"
+Te = 49793.28
+re = 1.60426
+we = 709.31
+wexe = 10.65
+weye = -0.139
+Be = 0.81902
+alpha_e = 0.01206
+limit = "O(3P) + O(1D)"
+potential = { model = "morse", using = ["we", "limit"] }

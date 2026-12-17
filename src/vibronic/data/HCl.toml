@@ -1,0 +1,29 @@
+# Hydrogen chloride, H35Cl. Energies are in cm-1, measured from the minimum of
+# the X state; lengths are in Å.
+#
+# Constants of the X state from K. P. Huber and G. Herzberg, Constants of
+# Diatomic Molecules (Van Nostrand Reinhold, 1979), as given in the NIST
+# Chemistry WebBook, https://webbook.nist.gov/cgi/cbook.cgi?ID=C7647010&Mask=1000
+#
+# D0 = 427.768 ± 0.010 kJ/mol = 35 759 ± 8 cm-1, from E. A. Shenyavskaya and
+# V. S. Yungman, J. Phys. Chem. Ref. Data 33, 923 (2004), doi:10.1063/1.1638781.
+# The limit is D0 + G(0), with G(0) = we/2 - wexe/4 + weye/8 = 1482.30 cm-1.
+
+name = "HCl"
+isotopologue = "(1H)(35Cl)"
+
+[limits]
+"H(2S) + Cl(2P3/2)" = 37241.30
+
+[states.X]
+term = "X(1SIGMA+)"
+Te = 0.0
+re = 1.274552
+we = 2990.9463
+wexe = 52.8186
+weye = 0.22437
+Be = 10.593416
+alpha_e = 0.307181
+D0 = 35759.0
+limit = "H(2S) + Cl(2P3/2)"
+potential = { model = "morse", using = ["we", "limit"] }

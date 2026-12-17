@@ -1,0 +1,46 @@
+# Iodine, 127I2. Energies are in cm-1, measured from the minimum of the X
+# state; lengths are in Å.
+#
+# Constants of the X and B states from K. P. Huber and G. Herzberg, Constants
+# of Diatomic Molecules (Van Nostrand Reinhold, 1979), as given in the NIST
+# Chemistry WebBook, https://webbook.nist.gov/cgi/cbook.cgi?ID=C7553562&Mask=1000
+#
+# The B state dissociates to I(2P3/2) + I(2P1/2), 20 043.208 cm-1 above the
+# v = 0, J = 0 level of X (R. F. Barrow and K. K. Yee, J. Chem. Soc., Faraday
+# Trans. 2 69, 684 (1973), doi:10.1039/F29736900684), and so 20 150.305 cm-1
+# above its minimum, with G(0) = we/2 - wexe/4 = 107.10 cm-1. The X state
+# dissociates to I(2P3/2) + I(2P3/2), lower by the fine-structure splitting of
+# the iodine atom, 7602.9762 cm-1 (NIST Atomic Spectra Database), and so
+# D0(X) = 12 440.23 cm-1.
+#
+# The B state is labelled in Hund's case (c), which pyvalem does not parse.
+
+name = "I2"
+isotopologue = "(127I)2"
+
+[limits]
+"I(2P3/2) + I(2P3/2)" = 12547.329
+"I(2P3/2) + I(2P1/2)" = 20150.305
+
+[states.X]
+term = "X(1SIGMA+g)"
+Te = 0.0
+re = 2.6663
+we = 214.502
+wexe = 0.6147
+Be = 0.037372
+alpha_e = 0.0001138
+D0 = 12440.23
+limit = "I(2P3/2) + I(2P3/2)"
+potential = { model = "morse", using = ["we", "limit"] }
+
+[states.B]
+label = '$B\,{}^3\Pi(0^+_\mathrm{u})$'
+Te = 15769.01
+re = 3.0247
+we = 125.697
+wexe = 0.7642
+Be = 0.029039
+alpha_e = 0.0001582
+limit = "I(2P3/2) + I(2P1/2)"
+potential = { model = "morse", using = ["we", "limit"] }
