@@ -1,5 +1,9 @@
 # vibronic
 
+[![PyPI](https://img.shields.io/pypi/v/vibronic)](https://pypi.org/project/vibronic/)
+[![Python versions](https://img.shields.io/pypi/pyversions/vibronic)](https://pypi.org/project/vibronic/)
+[![CI](https://github.com/xnx/vibronic/actions/workflows/ci.yml/badge.svg)](https://github.com/xnx/vibronic/actions/workflows/ci.yml)
+
 The vibronic package finds the vibrational levels and wavefunctions of a diatomic molecule in one or more electronic states, and the Franck–Condon factors of the transitions between them. It draws them with Matplotlib: potential energy curves, levels between their classical turning points, wavefunctions about their levels' energies, transitions as vertical arrows, and Franck–Condon factors as bars beside the levels to which they lead.
 
 ![The potential energy curves of the X and B states of molecular iodine, with some of their levels, the wavefunctions of v'' = 0 and of two levels of B, arrows for the absorptions at 636 nm and 528 nm, and the Franck–Condon factors from v'' = 0 to every level of B as bars on a separate axis](https://raw.githubusercontent.com/xnx/vibronic/master/examples/i2.png)

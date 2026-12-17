@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vibronic"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Potential energy curves, vibrational levels, wavefunctions and transitions of diatomic molecules, and figures of them with Matplotlib"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,7 @@ keywords = [
     "matplotlib",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Framework :: Matplotlib",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
