@@ -34,7 +34,9 @@ d.potential(X, B)
 d.levels(X, v=range(0, len(X), 10))
 d.levels(B, v=range(0, len(B), 4))
 d.wavefunction(X[0], B[0], B[v_best])
-d.transition(X[0], B[v_best], label="{wavelength:.0f} nm", label_pos=0.72, label_side="left")
+d.transition(
+    X[0], B[v_best], label="{wavelength:.0f} nm", label_pos=0.72, label_side="left"
+)
 d.transition(X[0], B[0], label="{wavelength:.0f} nm", label_pos=0.86)
 d.label(X[0], text="$v'' = {v}$")
 d.label(B[0], B[v_best], text="$v' = {v}$")
