@@ -12,6 +12,7 @@ are used to check the numerical solutions.
 """
 
 import math
+import warnings
 from abc import ABC, abstractmethod
 
 import numpy as np
@@ -241,10 +242,13 @@ class Pointwise(Potential):
     r (Å) must increase; V (cm-1) may have any zero, since the potential is
     shifted to put its minimum at zero. The well depth De is the limit of V as
     r tends to infinity, measured from the minimum; by default it is the last
-    point's value. Inside the first point the potential is continued by an
-    exponential wall that matches the spline's value, slope and curvature
-    there; beyond the last point it approaches De exponentially, matching the
-    spline's value and slope (or stays at De if the last point is at De).
+    point's value. Inside the first point the potential is continued by the
+    exponential wall C + A exp(-b r) through the first three points, the usual
+    continuation of an RKR potential, or, if they bend outwards so that there
+    is none, by V0 exp(-b (r - r0)), which matches the spline's value V0 and
+    slope at the first point. Beyond the last point the potential approaches
+    De exponentially, matching the spline's value and slope (or stays at De if
+    the last point is at De).
     """
 
     def __init__(self, r, V, *, De=None):
@@ -264,15 +268,19 @@ class Pointwise(Potential):
         self.re, V_min = float(res.x), float(res.fun)
         self._spline = CubicSpline(r, V - V_min)
         self._r = r
+        #: The points through which the potential passes: r (Å) and V (cm-1,
+        #: from the minimum).
+        self.r_points, self.V_points = r, V - V_min
         self.De = float(V[-1] - V_min) if De is None else float(De)
         if self.De <= 0:
             raise ValueError("The well depth must be positive")
-        # The inner wall: V0 + (s0/b)(1 - exp(-b(r - r0))), with s0 < 0.
-        self._V0, self._s0 = float(self._spline(r[0])), float(self._spline(r[0], 1))
-        curvature = float(self._spline(r[0], 2))
-        if self._s0 >= 0:
-            raise ValueError("V must decrease at the first point")
-        self._b0 = -curvature / self._s0 if curvature > 0 else 2 / (r[1] - r[0])
+        # The inner wall, C + A0 exp(-b (r - r0)).
+        V0, s0 = float(self._spline(r[0])), float(self._spline(r[0], 1))
+        if s0 >= 0 or V0 <= 0:
+            raise ValueError(
+                "V must decrease at the first point, and lie above the minimum"
+            )
+        self._wall = _exponential_through(r[:3], V[:3] - V_min) or (0.0, V0, -s0 / V0)
         # The approach to De: De - (De - V1) exp(-c (r - r1)).
         self._V1, s1 = float(self._spline(r[-1])), float(self._spline(r[-1], 1))
         gap = self.De - self._V1
@@ -284,7 +292,157 @@ class Pointwise(Potential):
     def __call__(self, r):
         r = np.asarray(r, dtype=float)
         r0, r1 = self._r[0], self._r[-1]
-        inner = self._V0 + self._s0 / self._b0 * (1 - np.exp(-self._b0 * (r - r0)))
+        C, A0, b = self._wall
+        inner = C + A0 * np.exp(-b * (r - r0))
         outer = self.De - (self.De - self._V1) * np.exp(-self._c1 * (r - r1))
         middle = self._spline(np.clip(r, r0, r1))
         return np.where(r < r0, inner, np.where(r > r1, outer, middle))
+
+
+def _exponential_through(r, V):
+    """(C, A0, b) for the curve C + A0 exp(-b (r - r[0])), with b > 0, through
+    the three points (r, V), where r increases and V decreases, or None if
+    there is none, because the points do not lie on a convex curve."""
+    (r0, r1, r2), (V0, V1, V2) = r, V
+    if not V0 > V1 > V2:
+        return None
+    ratio = (V0 - V1) / (V1 - V2)
+
+    def mismatch(b):
+        # (e^{-b(r0-r0)} - e^{-b(r1-r0)}) / (e^{-b(r1-r0)} - e^{-b(r2-r0)}) - ratio
+        e1, e2 = np.exp(-b * (r1 - r0)), np.exp(-b * (r2 - r0))
+        return (1 - e1) / (e1 - e2) - ratio
+
+    # As b tends to 0 the left-hand side tends to (r1 - r0)/(r2 - r1), its
+    # least value, which the ratio exceeds only if the points are convex.
+    lo, hi = 1e-9 / (r2 - r0), 50 / (r1 - r0)
+    if mismatch(lo) >= 0 or mismatch(hi) <= 0:
+        return None
+    b = brentq(mismatch, lo, hi)
+    A0 = (V0 - V1) / (1 - np.exp(-b * (r1 - r0)))
+    return V0 - A0, A0, b
+
+
+class RKR(Pointwise):
+    """A potential from the Rydberg–Klein–Rees inversion of a state's
+    vibrational term values G(v) and rotational constants B(v).
+
+    The RKR method gives the classical turning points r-(v) and r+(v) at the
+    energy G(v), for v not necessarily an integer, as
+
+        r± = √(f/g + f²) ± f,
+
+    where, with the integrals from vmin (at which G = 0) to v,
+
+        f = (r+ - r-)/2 = √(ħ²/2μ) ∫ dv' / √(G(v) - G(v')),
+        g = (1/r- - 1/r+)/2 = √(2μ/ħ²) ∫ B(v') dv' / √(G(v) - G(v')).
+
+    These invert the first-order semiclassical (WKB) quantisation of the
+    levels, and are exact for a potential whose levels that quantisation gives
+    exactly, such as the Morse potential. The integrands' singularity at
+    v' = v is removed by the substitution v' = v - (v - vmin) s², and the
+    integrals over s are done by Gauss–Legendre quadrature with n_quad points.
+
+    G and B are functions of v (accepting arrays) giving cm-1, for the
+    isotopologue of reduced mass mu (u). The turning points are found for
+    n_points values of v between vmin and vmax, closer together near the
+    minimum, and the potential between them is a cubic spline (see
+    Pointwise). G and B describe only the levels from which they were found,
+    and so vmax should be no higher than the highest of these; inside the
+    turning point r-(vmax) the potential continues as an exponential wall,
+    and beyond r+(vmax) it approaches De, by default G(vmax), exponentially.
+    RKR.from_constants makes the functions from Dunham-type constants.
+    """
+
+    def __init__(
+        self, G, B, mu, vmax, *, De=None, vmin=-0.5, n_points=None, n_quad=100
+    ):
+        if vmax <= vmin:
+            raise ValueError("vmax must be greater than vmin")
+        G_max = np.asarray(G(vmax), dtype=float).item()
+        G_min = np.asarray(G(vmin), dtype=float).item()
+        if abs(G_min) > 1e-9 * abs(G_max):
+            raise ValueError(f"G(vmin) must be 0, not {G_min}")
+        v_check = np.linspace(vmin, vmax, 2001)
+        if np.any(np.diff(G(v_check)) <= 0):
+            raise ValueError(
+                f"G(v) does not increase all the way to vmax = {vmax}: lower vmax"
+            )
+        if np.any(B(v_check) <= 0):
+            raise ValueError(f"B(v) is not positive all the way to vmax = {vmax}")
+        if n_points is None:
+            n_points = max(50, math.ceil(4 * (vmax - vmin)))
+        t = np.linspace(0, 1, n_points + 1)[1:]
+        v = vmin + (vmax - vmin) * t**2
+        x, w = np.polynomial.legendre.leggauss(n_quad)
+        s, w = (x + 1) / 2, w / 2
+        vv = v[:, None]
+        vp = vv - (vv - vmin) * s**2
+        kernel = 2 * (vv - vmin) * s / np.sqrt(G(vv) - G(vp))
+        f = math.sqrt(HBAR2_2 / mu) * np.sum(w * kernel, axis=1)
+        g = math.sqrt(mu / HBAR2_2) * np.sum(w * B(vp) * kernel, axis=1)
+        root = np.sqrt(f / g + f**2)
+        r_minus, r_plus = root - f, root + f
+        if np.any(np.diff(r_minus) >= 0) or np.any(np.diff(r_plus) <= 0):
+            raise ValueError(
+                f"The turning points do not move apart as v rises to vmax = {vmax}: "
+                "lower vmax"
+            )
+        if r_minus[-1] <= 0:
+            raise ValueError("The inner turning points reach r = 0: lower vmax")
+        # A repulsive wall steepens as r falls; one that bends outwards is a
+        # sign that G(v) or B(v) is unreliable at those energies.
+        Gv = G(v)
+        steepening = np.diff(np.diff(Gv) / np.diff(r_minus))
+        bends = np.nonzero(steepening >= 0)[0]
+        if bends.size:
+            warnings.warn(
+                f"The inner wall bends outwards above v = {v[bends[0] + 1]:.1f}, "
+                f"which suggests that G(v) or B(v) is unreliable there: lower vmax",
+                stacklevel=2,
+            )
+        if De is not None and De <= G_max:
+            raise ValueError(f"De = {De} cm-1 is not above G(vmax) = {G_max:g} cm-1")
+        re = math.sqrt(HBAR2_2 / (mu * np.asarray(B(vmin), dtype=float).item()))
+        super().__init__(
+            np.concatenate((r_minus[::-1], [re], r_plus)),
+            np.concatenate((Gv[::-1], [0.0], Gv)),
+            De=De,
+        )
+        self.mu, self.vmin, self.vmax = mu, vmin, vmax
+        #: The values of v, their term values G(v) (cm-1), and the inner and
+        #: outer turning points (Å) at those energies.
+        self.v, self.G, self.r_minus, self.r_plus = v, Gv, r_minus, r_plus
+
+    @classmethod
+    def from_constants(
+        cls,
+        mu,
+        *,
+        we,
+        Be,
+        vmax,
+        wexe=0.0,
+        weye=0.0,
+        weze=0.0,
+        alpha_e=0.0,
+        gamma_e=0.0,
+        **kwargs,
+    ):
+        """The RKR potential for reduced mass mu (u) from the constants of the
+        expansions G(v) = we x - wexe x² + weye x³ + weze x⁴ and
+        B(v) = Be - alpha_e x + gamma_e x², with x = v + 1/2 (all in cm-1).
+        Other keyword arguments, such as De, are passed to RKR."""
+
+        def G(v):
+            x = np.asarray(v) + 0.5
+            return x * (we + x * (-wexe + x * (weye + x * weze)))
+
+        def B(v):
+            x = np.asarray(v) + 0.5
+            return Be + x * (-alpha_e + x * gamma_e)
+
+        return cls(G, B, mu, vmax, **kwargs)
+
+    def __repr__(self):
+        return f"RKR(vmax={self.vmax:g}, re={self.re:g}, De={self.De:g})"

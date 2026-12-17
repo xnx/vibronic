@@ -116,3 +116,16 @@ def test_label(i2):
     assert after.xy[0] > before.xy[0]
     with pytest.raises(TypeError):
         d.label("X")
+
+
+def test_points(i2):
+    fig, ax = plt.subplots()
+    d = Diagram(ax)
+    rkr = Molecule.load("I2", potentials={"X": {"model": "rkr", "vmax": 20}})
+    (line,) = d.points(rkr["X"])
+    x, y = line.get_data()
+    p = rkr["X"].potential
+    assert x == pytest.approx(p.r_points) and y == pytest.approx(p.V_points)
+    assert line.get_linestyle() == "None"
+    with pytest.raises(TypeError, match="no points"):
+        d.points(i2["X"])

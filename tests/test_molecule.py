@@ -94,9 +94,8 @@ def test_using_override():
 
 def test_d0():
     # A Morse potential with the published D0 has De - G(0) = D0.
-    state = State(
-        "X", model="morse", using=("we", "D0"), re=1.27455, we=2990.9463, D0=35759.0
-    )
+    morse = {"model": "morse", "using": ["we", "D0"]}
+    state = State("X", potential=morse, re=1.27455, we=2990.9463, D0=35759.0)
     Molecule("(1H)(35Cl)", [state])
     assert state.potential.De - state[0].G == pytest.approx(35759.0)
 
@@ -113,22 +112,36 @@ def test_isotopologue(hcl):
     assert Molecule.load("HCl", "(2H)(35Cl)")["X"].potential.a == pytest.approx(p.a)
 
 
+def morse(*using):
+    return {"model": "morse", "using": list(using)}
+
+
 def test_state_validation():
-    with pytest.raises(ValueError, match="either"):
+    with pytest.raises(ValueError, match="give a potential"):
         State("X", re=1.0, we=1.0)
+    with pytest.raises(TypeError, match="must be a Potential or a dict"):
+        State("X", potential="morse", re=1.0, we=1.0)
+    with pytest.raises(ValueError, match="model must be one of"):
+        State("X", potential={"model": "lennard-jones"}, re=1.0)
+    with pytest.raises(ValueError, match="unknown options"):
+        State("X", potential={"model": "morse", "vmax": 3}, re=1.0)
     with pytest.raises(ValueError, match="needs re"):
-        State("X", model="morse", using=("we", "wexe"), we=1.0, wexe=0.01)
+        State("X", potential=morse("we", "wexe"), we=1.0, wexe=0.01)
     with pytest.raises(ValueError, match="using"):
-        State("X", model="morse", re=1.0, we=1.0, wexe=0.01)
+        State("X", potential={"model": "morse"}, re=1.0, we=1.0, wexe=0.01)
     with pytest.raises(ValueError, match="not given"):
-        State("X", model="morse", using=("we", "wexe"), re=1.0, we=1.0)
+        State("X", potential=morse("we", "wexe"), re=1.0, we=1.0)
     with pytest.raises(ValueError, match="only one"):
-        State("X", model="morse", using=("limit", "D0"), re=1.0, D0=1.0, limit="A + B")
+        State("X", potential=morse("limit", "D0"), re=1.0, D0=1.0, limit="A + B")
     with pytest.raises(TypeError, match="Unknown constants"):
-        State("X", model="harmonic", re=1.0, we=1.0, omega=1.0)
+        State("X", potential={"model": "harmonic"}, re=1.0, we=1.0, omega=1.0)
+    with pytest.raises(ValueError, match="needs vmax"):
+        State("X", potential={"model": "rkr"}, we=1.0, Be=1.0)
+    with pytest.raises(ValueError, match="needs Be"):
+        State("X", potential={"model": "rkr", "vmax": 3}, we=1.0)
     with pytest.raises(ValueError, match="no dissociation limit"):
         state = State(
-            "X", model="morse", using=("we", "limit"), re=1.0, we=1.0, limit="A + B"
+            "X", potential=morse("we", "limit"), re=1.0, we=1.0, limit="A + B"
         )
         Molecule("(1H)(35Cl)", [state])
 

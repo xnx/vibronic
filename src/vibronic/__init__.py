@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from . import units
 from .molecule import Level, Molecule, State, Transition, reduced_mass, term_label
-from .potentials import Harmonic, Morse, Pointwise, Potential
+from .potentials import RKR, Harmonic, Morse, Pointwise, Potential
 
 try:
     __version__ = version("vibronic")
@@ -24,6 +24,7 @@ __all__ = [
     "Morse",
     "Pointwise",
     "Potential",
+    "RKR",
     "State",
     "Transition",
     "reduced_mass",
