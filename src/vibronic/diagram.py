@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .molecule import Level, State, Transition
+from .potentials import Pointwise
 from .units import ENERGY_UNITS, LENGTH_UNITS
 
 
@@ -99,6 +100,25 @@ class Diagram:
             r_in, r_out = p.turning_points(height)
             r = np.linspace(max(r_in, r_grid[0]), min(r_out, r_grid[-1]), n)
             (line,) = self.ax.plot(self.x(r), self.y(state.Te + p(r)), **kwargs)
+            lines.append(line)
+        return lines
+
+    def points(self, *states, **kwargs):
+        """Mark the points through which the potentials of states pass, if
+        they are Pointwise potentials: the turning points of an RKR potential,
+        or the results of an ab initio calculation. Returns a list of Line2D."""
+        kwargs.setdefault("linestyle", "none")
+        kwargs.setdefault("marker", "o")
+        kwargs.setdefault("markersize", 3)
+        kwargs.setdefault("color", self._ink())
+        lines = []
+        for state in states:
+            p = state.potential
+            if not isinstance(p, Pointwise):
+                raise TypeError(f"State {state.key}'s potential has no points")
+            (line,) = self.ax.plot(
+                self.x(p.r_points), self.y(state.Te + p.V_points), **kwargs
+            )
             lines.append(line)
         return lines
 

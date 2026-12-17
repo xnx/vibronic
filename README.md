@@ -91,7 +91,7 @@ limit = "N(4S) + N(4S)"
 potential = { model = "morse", using = ["we", "limit"] }
 ```
 
-A state's published constants are `re`, `we`, `wexe`, `weye`, `Be`, `alpha_e` and `D0` (the energy from its v = 0 level to its dissociation limit), and its potential is made from some of them by a model. A Morse potential has three parameters, re, its well depth De and a. The literature gives four numbers, re, ωe, ωexe and a dissociation energy, which a real molecule's potential does not relate as a Morse potential's do (De = ωe²/4ωexe). `using` therefore names the two, besides re, that define it: two of `we`, `wexe` and one form of the well depth, which is `limit` (the state's dissociation limit, so that De = limit − Te), `D0` or `well_depth`.
+A state's published constants are `re`, `we`, `wexe`, `weye`, `weze`, `Be`, `alpha_e`, `gamma_e`, `D0` (the energy from its v = 0 level to its dissociation limit) and `well_depth`. Its potential is made from some of them by a model: `morse`, `harmonic` or `rkr` (see *RKR potentials* below). A Morse potential has three parameters, re, its well depth De and a. The literature gives four numbers, re, ωe, ωexe and a dissociation energy, which a real molecule's potential does not relate as a Morse potential's do (De = ωe²/4ωexe). `using` therefore names the two, besides re, that define it: two of `we`, `wexe` and one form of the well depth, which is `limit` (the state's dissociation limit, so that De = limit − Te), `D0` or `well_depth`.
 
 Fitted to ωe and its limit, as in the bundled files, each state goes to its correct asymptote, and states that share a limit share an asymptote. Fitted to ωe and ωexe, a state's lowest levels are correct but its asymptote is not, and is usually much too high. `summary()` compares the published constants with the model's, here for `Molecule.load("N2", using=("we", "wexe"))`, whose two states go to asymptotes 8400 cm⁻¹ apart instead of to their shared limit:
 
@@ -106,16 +106,35 @@ A published         1.2866       1460.64        13.872        1.4546            
 A model             1.2866       1460.64        13.872       1.45451       37722.3       38449.2       88652.8            52
 ```
 
-The same structure is written in Python as `State` and `Molecule` objects. A state's potential may also be given directly: a `Morse(re, De, a)`, a `Harmonic(re, k)`, or a `Pointwise(r, V)`, which interpolates the results of an ab initio calculation or an RKR inversion (arrays of r in Å and V in cm⁻¹) by a cubic spline:
+`Molecule.load("N2", potentials={"A": {"model": "rkr", "vmax": 20}})` replaces a state's model by another. The same structure is written in Python as `State` and `Molecule` objects, with a state's model as a dictionary:
 
 ```python
-from vibronic import Molecule, Pointwise, State
+from vibronic import Molecule, State
 
-state = State("X", term="X(1SIGMA+)", potential=Pointwise(r, V))
-molecule = Molecule("(1H)(35Cl)", [state])
+X = State(
+    "X",
+    term="X(1SIGMA+)",
+    re=1.274552,
+    we=2990.9463,
+    wexe=52.8186,
+    potential={"model": "morse", "using": ["we", "wexe"]},
+)
+hcl = Molecule("(1H)(35Cl)", [X])
 ```
 
+A state's potential may also be given directly: a `Morse(re, De, a)`, a `Harmonic(re, k)`, or a `Pointwise(r, V)`, which interpolates the results of an ab initio calculation (arrays of r in Å and V in cm⁻¹) by a cubic spline, as in `State("X", potential=Pointwise(r, V))`. Inside its first point a `Pointwise` potential continues as the exponential wall C + A exp(−br) through its first three points, and beyond its last point it approaches its well depth exponentially.
+
 In the Born–Oppenheimer approximation a state's potential is the same for every isotopologue, and so `Molecule.load("HCl", "(2H)(35Cl)")`, or `with_isotopologue("(2H)(35Cl)")`, gives the levels of D³⁵Cl in the potential made from the constants of H³⁵Cl.
+
+## RKR potentials
+
+An RKR potential is made from a state's vibrational term values G(v) and rotational constants B(v) by the Rydberg–Klein–Rees method, which gives the classical turning points r₋(v) and r₊(v) at the energy G(v) of each v, not necessarily an integer, from two integrals over G and B. The model `{ model = "rkr", vmax = 20 }` makes G(v) and B(v) from whichever of `we`, `wexe`, `weye`, `weze` and `Be`, `alpha_e`, `gamma_e` the state has, and finds the turning points up to `vmax`, which should be no higher than the highest level from which the constants were found. Between the turning points the potential is a cubic spline. Beyond the outermost it approaches the state's asymptote (from its limit, its `well_depth` or its `D0` + G(0)) exponentially, and without one it stays at G(vmax). `RKR(G, B, mu, vmax)` makes one from any functions G(v) and B(v), and `Diagram.points` marks its turning points, as in [`examples/rkr.py`](examples/rkr.py):
+
+![The potential energy curves of the X and B states of molecular iodine as RKR potentials, with their turning points marked, and as the Morse potentials of the bundled file: the two agree near their minima, but the Morse outer wall of the X state lies well outside the RKR one](https://raw.githubusercontent.com/xnx/vibronic/master/examples/rkr.png)
+
+The RKR method inverts the first-order semiclassical (WKB) quantisation of the levels, and so it recovers a Morse potential, whose levels this quantisation gives exactly, from its levels and its classical B(v) exactly. For a real molecule, the quantum levels of the RKR potential differ from the G(v) from which it was made. For I₂ they differ by at most 0.15 cm⁻¹ up to v = 48, but for a light hydride the difference is a few cm⁻¹: partly the zero-point term, Dunham's Y₀₀, and partly the effect of cutting B(v) off after αe, which misplaces the walls. From Huber and Herzberg's constants for H³⁵Cl, which have no γe, the levels lie from 1.8 cm⁻¹ above G(v) at v = 0 to 10 cm⁻¹ above it at v = 9.
+
+*A short warning:* constants used beyond the levels from which they were found can give an inner wall that bends outwards, which a repulsive wall cannot do. The package then warns that G(v) or B(v) is unreliable there, and vmax should be lowered.
 
 ## Levels and wavefunctions
 
@@ -128,6 +147,7 @@ A `Level` has its vibrational quantum number `v`, its energy `E` and term value 
 | Method | Draws |
 | --- | --- |
 | `potential(*states)` | Each state's potential energy curve, from its inner wall at the height of its asymptote. |
+| `points(*states)` | The points through which a `Pointwise` or `RKR` potential passes, such as its turning points. |
 | `levels(state, v=None)` | Its levels (all of them, or those in `v`) as lines between their classical turning points. |
 | `wavefunction(*levels, kind="psi")` | Each level's wavefunction, or its probability density if `kind="density"`, about the line of its energy; `fill` fills it in one colour, or in one for its positive and one for its negative parts. |
 | `transition(initial, final)` | An arrow from one level to the other, at their r-centroid; `label`, a format string, writes its wavelength, wavenumber or Franck–Condon factor beside it. |

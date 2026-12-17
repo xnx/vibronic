@@ -13,6 +13,7 @@ lowest state; lengths are in Å; masses are in u.
 
 import math
 import tomllib
+import warnings
 from importlib import resources
 
 import numpy as np
@@ -20,18 +21,39 @@ from pyvalem.formula import Formula
 from pyvalem.states import MolecularTermSymbol
 
 from . import dvr
-from .potentials import Harmonic, Morse, Potential
+from .potentials import RKR, Harmonic, Morse, Potential
 from .units import HBAR2_2
 
 #: The published constants that a State takes (cm-1, except re in Å).
-CONSTANTS = ("re", "we", "wexe", "weye", "Be", "alpha_e", "D0", "well_depth")
+CONSTANTS = (
+    "re",
+    "we",
+    "wexe",
+    "weye",
+    "weze",
+    "Be",
+    "alpha_e",
+    "gamma_e",
+    "D0",
+    "well_depth",
+)
 
 #: The models from which a State's potential can be made from its constants.
-MODELS = {"morse": Morse, "harmonic": Harmonic}
+MODELS = {"morse": Morse, "harmonic": Harmonic, "rkr": RKR}
+
+# The options of each model.
+_SPEC_KEYS = {
+    "morse": {"model", "using"},
+    "harmonic": {"model", "using"},
+    "rkr": {"model", "vmax"},
+}
 
 # What may define a Morse potential, besides re: two of these.
 _MORSE_USING = {"we", "wexe", "limit", "D0", "well_depth"}
 _DEPTHS = {"limit", "D0", "well_depth"}
+
+# The constants from which an RKR potential is made, when given.
+_RKR_CONSTANTS = ("we", "wexe", "weye", "weze", "Be", "alpha_e", "gamma_e")
 
 _GREEK = {"Σ": r"\Sigma", "Π": r"\Pi", "Δ": r"\Delta", "Φ": r"\Phi", "Γ": r"\Gamma"}
 
@@ -134,16 +156,26 @@ class State:
     """An electronic state: its potential energy curve, the energy of its
     minimum (Te, cm-1), its term symbol and its published constants.
 
-    The potential is given either directly, as a Potential, or by a model,
-    "morse" or "harmonic", and the constants that define it, which are those
-    of the molecule's reference isotopologue: re and, for a Morse potential,
-    `using` two of we, wexe and one of the well depth's three forms: limit (the
-    name of the molecule's dissociation limit to which the state goes), D0 (the
-    energy from the state's v = 0 level to its limit) or well_depth (from its
-    minimum). For a harmonic potential, `using` is ("we",).
+    potential is either a Potential or a dictionary naming a model and its
+    options, from which the potential is made from the state's constants,
+    which are those of the molecule's reference isotopologue:
 
-    Constants not used to make the potential (and Be, alpha_e and weye, which
-    no model uses) are kept for comparison with the model's.
+    {"model": "morse", "using": [two names]}
+        A Morse potential with the published re and two of we, wexe and one
+        form of the well depth: "limit" (the name of the molecule's
+        dissociation limit to which the state goes), "D0" (the energy from the
+        state's v = 0 level to its limit) or "well_depth" (from its minimum).
+    {"model": "harmonic"}
+        A harmonic potential with the published re and we.
+    {"model": "rkr", "vmax": v}
+        The RKR potential from G(v) and B(v) up to vmax, made from whichever of
+        we, wexe, weye, weze, Be, alpha_e and gamma_e are given (we and Be at
+        least). Its asymptote is the state's limit, else its well_depth, else
+        its D0 + G(0); with none of these the potential stays at G(vmax)
+        beyond the last turning point.
+
+    Constants that the model does not use are kept for comparison with the
+    model's (see Molecule.summary).
     """
 
     def __init__(
@@ -154,8 +186,6 @@ class State:
         term=None,
         label=None,
         potential=None,
-        model=None,
-        using=None,
         limit=None,
         source=None,
         **constants,
@@ -163,14 +193,6 @@ class State:
         unknown = set(constants) - set(CONSTANTS)
         if unknown:
             raise TypeError(f"Unknown constants for state {key}: {sorted(unknown)}")
-        if (potential is None) == (model is None):
-            raise ValueError(f"State {key}: give either a potential or a model")
-        if potential is not None and not isinstance(potential, Potential):
-            raise TypeError(f"State {key}: potential must be a Potential")
-        if isinstance(model, str):
-            if model not in MODELS:
-                raise ValueError(f"State {key}: model must be one of {sorted(MODELS)}")
-            model = MODELS[model]
         self.key, self.Te, self.term, self.limit, self.source = (
             key,
             float(Te),
@@ -180,39 +202,65 @@ class State:
         )
         self.label = label if label is not None else (term_label(term) if term else key)
         self.constants = {k: float(v) for k, v in constants.items() if v is not None}
-        self.potential, self.model = potential, model
-        self.using = tuple(using) if using is not None else None
-        if model is not None:
-            self._check_using()
+        self.spec = None
+        if isinstance(potential, Potential):
+            self.potential = potential
+        elif isinstance(potential, dict):
+            self.potential, self.spec = None, dict(potential)
+            self._check_spec()
+        elif potential is None:
+            raise ValueError(
+                f"State {key}: give a potential, either a Potential or a model, such "
+                "as {'model': 'morse', 'using': ['we', 'wexe']}"
+            )
+        else:
+            raise TypeError(f"State {key}: potential must be a Potential or a dict")
         self.molecule = None
         self._levels = {}
 
     def __repr__(self):
         return f"State({self.key}, Te={self.Te:g}, {self.potential!r})"
 
-    def _check_using(self):
-        key, using = self.key, self.using
-        if "re" not in self.constants:
-            raise ValueError(f"State {key}: a {self.model.__name__} model needs re")
-        if self.model is Harmonic:
-            if using not in (None, ("we",)):
-                raise ValueError(f"State {key}: a harmonic model uses ('we',) only")
-            self.using = ("we",)
-        elif self.model is Morse:
+    def _check_spec(self):
+        key, spec, c = self.key, self.spec, self.constants
+        model = spec.get("model")
+        if model not in MODELS:
+            raise ValueError(f"State {key}: model must be one of {sorted(MODELS)}")
+        extra = set(spec) - _SPEC_KEYS[model]
+        if extra:
+            raise ValueError(
+                f"State {key}: unknown options for {model}: {sorted(extra)}"
+            )
+        if model in ("morse", "harmonic") and "re" not in c:
+            raise ValueError(f"State {key}: a {model} model needs re")
+        if model == "harmonic":
+            if tuple(spec.get("using", ("we",))) != ("we",):
+                raise ValueError(f"State {key}: a harmonic model uses ['we'] only")
+            spec["using"] = ("we",)
+        elif model == "morse":
+            using = spec.get("using")
             if using is None or len(using) != 2 or not set(using) <= _MORSE_USING:
                 raise ValueError(
                     f"State {key}: a Morse model needs `using` two of "
                     f"{sorted(_MORSE_USING)}"
                 )
+            spec["using"] = tuple(using)
             if len(set(using) & _DEPTHS) > 1:
                 raise ValueError(f"State {key}: use only one of {sorted(_DEPTHS)}")
             if "D0" in using and "we" not in using:
                 raise ValueError(f"State {key}: D0 can be used only with we")
-        for name in self.using:
+        else:
+            if "vmax" not in spec:
+                raise ValueError(f"State {key}: an RKR model needs vmax")
+            spec["using"] = tuple(name for name in _RKR_CONSTANTS if name in c)
+            for name in ("we", "Be"):
+                if name not in c:
+                    raise ValueError(f"State {key}: an RKR model needs {name}")
+        for name in spec["using"]:
             if name == "limit":
                 if self.limit is None:
                     raise ValueError(f"State {key}: `using` limit, but no limit given")
-            elif name not in self.constants:
+            elif name not in c:
                 raise ValueError(f"State {key}: `using` {name}, which is not given")
 
     def _attach(self, molecule):
@@ -232,15 +280,43 @@ class State:
                 )
 
     def _build(self, mu, limits):
-        c = self.constants
-        if self.model is Harmonic:
+        c, model, using = self.constants, self.spec["model"], self.spec["using"]
+        if model == "harmonic":
             return Harmonic.from_constants(mu, c["re"], c["we"])
-        args = {name: c.get(name) for name in ("we", "wexe") if name in self.using}
-        if "limit" in self.using:
+        if model == "rkr":
+            if self.limit is not None:
+                De = limits[self.limit] - self.Te
+            elif "well_depth" in c:
+                De = c["well_depth"]
+            elif "D0" in c:
+                x = 0.5
+                G0 = x * (
+                    c["we"]
+                    + x
+                    * (
+                        -c.get("wexe", 0)
+                        + x * (c.get("weye", 0) + x * c.get("weze", 0))
+                    )
+                )
+                De = c["D0"] + G0
+            else:
+                De = None
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                potential = RKR.from_constants(
+                    mu, vmax=self.spec["vmax"], De=De, **{k: c[k] for k in using}
+                )
+            for w in caught:
+                warnings.warn(
+                    f"State {self.key}: {w.message}", w.category, stacklevel=4
+                )
+            return potential
+        args = {name: c.get(name) for name in ("we", "wexe") if name in using}
+        if "limit" in using:
             args["De"] = limits[self.limit] - self.Te
-        elif "well_depth" in self.using:
+        elif "well_depth" in using:
             args["De"] = c["well_depth"]
-        elif "D0" in self.using:
+        elif "D0" in using:
             # De - G(0) = D0, with G(0) = we/2 - we²/(16 De) for a Morse potential.
             s = c["D0"] + c["we"] / 2
             args["De"] = (s + math.sqrt(s**2 - c["we"] ** 2 / 4)) / 2
@@ -258,7 +334,7 @@ class State:
             source=self.source,
             **self.constants,
         )
-        state.model, state.using = self.model, self.using
+        state.spec = self.spec
         return state
 
     def _need_molecule(self):
@@ -549,14 +625,18 @@ class Molecule:
         )
 
     @classmethod
-    def load(cls, name_or_path, isotopologue=None, *, using=None, **kwargs):
+    def load(
+        cls, name_or_path, isotopologue=None, *, potentials=None, using=None, **kwargs
+    ):
         """A Molecule from a bundled TOML file, by name (such as "HCl"), or
         from the TOML file at a path; for another isotopologue than the
         file's if isotopologue is given.
 
-        using replaces the constants from which the file's models are made:
-        a sequence, such as ("we", "wexe"), for every state, or a dictionary
-        of them by state. Other keyword arguments are passed to Molecule."""
+        potentials replaces the models of the file's states: a dictionary of
+        models by state, such as {"X": {"model": "rkr", "vmax": 40}}. using
+        replaces the constants from which its Morse models are made: a
+        sequence, such as ("we", "wexe"), for every one, or a dictionary of
+        them by state. Other keyword arguments are passed to Molecule."""
         path = str(name_or_path)
         if path.endswith(".toml"):
             with open(path, "rb") as f:
@@ -566,12 +646,21 @@ class Molecule:
             if not file.is_file():
                 raise ValueError(f"No bundled molecule {path!r}: try {cls.bundled()}")
             data = tomllib.loads(file.read_text(encoding="utf-8"))
-        return cls.from_dict(data, isotopologue=isotopologue, using=using, **kwargs)
+        return cls.from_dict(
+            data,
+            isotopologue=isotopologue,
+            potentials=potentials,
+            using=using,
+            **kwargs,
+        )
 
     @classmethod
-    def from_dict(cls, data, isotopologue=None, *, using=None, **kwargs):
+    def from_dict(
+        cls, data, isotopologue=None, *, potentials=None, using=None, **kwargs
+    ):
         """A Molecule from a dictionary with the structure of a TOML file;
-        isotopologue, using and the other keyword arguments are as for load."""
+        isotopologue, potentials, using and the other keyword arguments are as
+        for load."""
         data = dict(data)
         top = {"name", "isotopologue", "source", "limits", "states"}
         unknown = set(data) - top
@@ -581,18 +670,19 @@ class Molecule:
         for key, s in data.get("states", {}).items():
             s = dict(s)
             spec = s.pop("potential", None)
+            if potentials is not None and key in potentials:
+                spec = potentials[key]
             if not isinstance(spec, dict) or "model" not in spec:
                 raise ValueError(
                     f"State {key}: give potential = {{ model = ..., using = [...] }}"
                 )
-            if set(spec) - {"model", "using"}:
-                raise ValueError(f"State {key}: unknown keys in potential")
-            state_using = spec.get("using")
-            if isinstance(using, dict):
-                state_using = using.get(key, state_using)
-            elif using is not None:
-                state_using = using
-            states.append(State(key, model=spec["model"], using=state_using, **s))
+            spec = dict(spec)
+            if spec["model"] == "morse":
+                if isinstance(using, dict):
+                    spec["using"] = using.get(key, spec.get("using"))
+                elif using is not None:
+                    spec["using"] = using
+            states.append(State(key, potential=spec, **s))
         reference = data["isotopologue"]
         same = isotopologue is None or isotopologue == reference
         molecule = cls(
