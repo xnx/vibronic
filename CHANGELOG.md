@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (17 December 2026)
 
-The first version.
+The first release on PyPI.
 
 - `Molecule`, `State`, `Level` and `Transition`: an isotopologue and its electronic states, their levels (found by a sinc discrete variable representation on a grid shared by all of a molecule's states) and the transitions between them, with Franck–Condon factors and r-centroids.
 - `Harmonic`, `Morse` and `Pointwise` potentials, independent of the isotopologue; the harmonic and Morse potentials' levels and wavefunctions in closed form, the Morse wavefunctions computed as logarithms so that they do not overflow for heavy molecules.
